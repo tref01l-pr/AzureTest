@@ -1,5 +1,7 @@
 using System.Text.Json.Serialization;
+using Microsoft.ApplicationInsights.Extensibility;
 using Microsoft.AspNetCore.HttpOverrides;
+using PdfShare.API.Extensions;
 using Microsoft.EntityFrameworkCore;
 using PdfShare.API.Configuration;
 using PdfShare.API.DIExtensions;
@@ -35,6 +37,10 @@ public class Program
             .AddJwtAuthentication(settings.Jwt)
             .AddAuthRateLimiting()
             .AddSwaggerWithJwt();
+
+        // Reads APPLICATIONINSIGHTS_CONNECTION_STRING
+        builder.Services.AddApplicationInsightsTelemetry();
+        builder.Services.AddSingleton<ITelemetryInitializer>(new CloudRoleNameInitializer("pdfshare-api"));
 
         builder.Services
             .AddControllers()

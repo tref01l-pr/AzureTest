@@ -13,9 +13,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  RESOURCE_GROUP: roman-cdp-group
+  ACR_NAME: pdfshareacr
+  API_APP: pdfshare-api
+  WEB_APP: pdfshare-web
+  FUNC_APP: pdfshare-func
+
 jobs:
   backend:
-    name: Backend tests
+    name: Backend build & tests
     runs-on: ubuntu-latest
     services:
       mssql:
@@ -44,7 +51,7 @@ jobs:
         run: dotnet list PdfShare.sln package --vulnerable --include-transitive 2>&1 | tee vuln.txt && ! grep -q "has the following vulnerable packages" vuln.txt
 
   frontend:
-    name: Frontend tests
+    name: Frontend lint, tests & build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -62,31 +69,48 @@ jobs:
       - run: npm run build
 
   deploy:
-    name: Build images & deploy to Container Apps
+    name: Deploy to Azure
     needs: [backend, frontend]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Skipped until the Azure login variables are configured (see README → CI/CD).
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AZURE_CLIENT_ID != ''
     runs-on: ubuntu-latest
     environment: production
     permissions:
-      id-token: write   # OIDC federated login, no client secret in GitHub
+      id-token: write
       contents: read
     env:
       TAG: ${{ github.sha }}
-      RG: ${{ vars.AZURE_RESOURCE_GROUP }}
-      ACR: ${{ vars.AZURE_ACR_NAME }}
     steps:
       - uses: actions/checkout@v4
-      - uses: azure/login@v2
+
+      - name: Azure login (OIDC, no secrets stored in GitHub)
+        uses: azure/login@v2
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - name: Build and push images (ACR Tasks, no local Docker daemon needed)
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build images in ACR
         run: |
-          az acr build -r "$ACR" -t "pdfshare-api:$TAG" -f BackEnd/PdfShare.API/Dockerfile BackEnd
-          az acr build -r "$ACR" -t "pdfshare-func:$TAG" -f BackEnd/PdfShare.Functions/Dockerfile BackEnd
-          az acr build -r "$ACR" -t "pdfshare-web:$TAG" -f FrontEnd/Dockerfile FrontEnd
-      - name: Deploy (Bicep keeps infra in sync and rolls out the new tag)
+          az acr build -r "$ACR_NAME" -t "pdfshare-api:$TAG" -t pdfshare-api:latest -f BackEnd/PdfShare.API/Dockerfile BackEnd
+          az acr build -r "$ACR_NAME" -t "pdfshare-web:$TAG" -t pdfshare-web:latest -f FrontEnd/Dockerfile FrontEnd
+
+      - name: Roll out Container Apps (API first, the web proxies to it)
         run: |
-          az deployment group create -g "$RG" -f deploy/azure/main.bicep \
-            -p imageTag="$TAG" jwtSecret="${{ secrets.JWT_SECRET }}"
+          az config set extension.use_dynamic_install=yes_without_prompt
+          az containerapp update -n "$API_APP" -g "$RESOURCE_GROUP" --image "$ACR_NAME.azurecr.io/pdfshare-api:$TAG"
+          az containerapp update -n "$WEB_APP" -g "$RESOURCE_GROUP" --image "$ACR_NAME.azurecr.io/pdfshare-web:$TAG"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: BackEnd/global.json
+
+      - name: Publish Function
+        run: dotnet publish BackEnd/PdfShare.Functions/PdfShare.Functions.csproj -c Release -o func-publish
+
+      - name: Deploy Function (Flex Consumption)
+        uses: Azure/functions-action@v1
+        with:
+          app-name: ${{ env.FUNC_APP }}
+          package: func-publish
+          sku: flexconsumption

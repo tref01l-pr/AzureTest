@@ -3,6 +3,7 @@
 **/TestResults/
 **/*.user
 **/.vs/
+.vs/
 **/local.settings.json
 PdfShare.UnitTests/
 PdfShare.IntegrationTests/

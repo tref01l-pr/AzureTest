@@ -232,7 +232,38 @@ cd FrontEnd; npm run lint; npm run test:run
   $env:E2E_CHANNEL = 'msedge'; npm --prefix FrontEnd run test:e2e
   ```
 
-## Deploy to Azure (Container Apps)
+## Deploy to Azure
+
+### What is deployed now
+| Resource | Name | Notes |
+|---|---|---|
+| Container App (public) | `pdfshare-web` | nginx: SPA + `/api` proxy, the site URL |
+| Container App (internal) | `pdfshare-api` | ASP.NET Core API, reachable only from the environment `pdfshare-env` |
+| Function App (Flex Consumption) | `pdfshare-func` | `ProcessPdf`, queue trigger, connection `PdfStorage` |
+| Container Registry | `pdfshareacr` | images `pdfshare-api`, `pdfshare-web` |
+| Storage | `pdfsharestorage` | blobs `pdfs`, `thumbnails`, queue `pdf-uploaded` |
+| SQL | `azure-test-database` / `azure-test` | serverless, auto-pause |
+| Application Insights | `pdfshareinsights` | telemetry of the API (`pdfshare-api`) and the Function |
+
+### CI/CD (`.github/workflows/ci-cd.yml`)
+- **Every push and pull request:** backend build + unit and integration tests (SQL Server service container), vulnerable-package check, frontend lint + tests + build.
+- **Push to `main`:** builds `pdfshare-api` and `pdfshare-web` in ACR with the commit SHA as the tag, updates both Container Apps to that tag (API first), publishes the Function to `pdfshare-func`.
+
+The deploy job is skipped until GitHub can sign in to Azure. One-time setup:
+
+1. **Microsoft Entra ID → App registrations → New registration**, e.g. `pdfshare-github`.
+2. In it: **Certificates & secrets → Federated credentials → Add credential → GitHub Actions deploying Azure resources**: organization `tref01l-pr`, repository `AzureTest`, entity **Environment**, name `production`. No client secret is created: GitHub signs in with a short-lived OIDC token.
+3. **Role assignment** (needs an Owner / User Access Administrator of the resource group): role **Contributor** on `roman-cdp-group` for the app `pdfshare-github`.
+4. In GitHub: **Settings → Environments → New environment** `production`; **Settings → Secrets and variables → Actions → Variables**:
+   - `AZURE_CLIENT_ID`: the app registration's Application (client) ID;
+   - `AZURE_TENANT_ID`: Directory (tenant) ID;
+   - `AZURE_SUBSCRIPTION_ID`: subscription ID.
+
+Runtime secrets (`DATABASE_URL`, `BLOB_CONNECTION_STRING`, `JWT_SECRET`, `APPLICATIONINSIGHTS_CONNECTION_STRING`) live in the Container App / Function App settings, not in GitHub; updating the image keeps them.
+
+### Alternative: everything from Bicep
+
+`deploy/azure/main.bicep` describes the same system with managed identities instead of keys (no shared-key storage access, Entra-only SQL, Key Vault). It creates its own resources, so use it for a fresh environment, not on top of the manually created one.
 
 1. Create the infrastructure. The first run deploys placeholder images.
 
@@ -245,9 +276,8 @@ cd FrontEnd; npm run lint; npm run test:run
    ```
 
 2. Set up GitHub OIDC by creating an app registration with a federated credential for this repository. Grant it the `Contributor` and `User Access Administrator` roles on the resource group (Bicep assigns roles to the managed identity), plus `AcrPush` on the registry. Then add:
-   - repository secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `JWT_SECRET`;
-   - repository variables: `AZURE_RESOURCE_GROUP`, `AZURE_ACR_NAME` (the `acrName` output of step 1).
-3. Push to `main`. The workflow runs the backend and frontend tests, builds three images with `az acr build`, and redeploys the Bicep template with `imageTag=<commit sha>`. The app URL is the `webUrl` output.
+   - repository variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, and a `JWT_SECRET` secret for the Bicep parameter.
+3. Adapt the deploy job to run `az deployment group create -f deploy/azure/main.bicep -p imageTag=<commit sha>` instead of `az containerapp update`. The app URL is the `webUrl` output.
 
 **What gets deployed:**
 - `pdfshare-web`, the only public ingress;

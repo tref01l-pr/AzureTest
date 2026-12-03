@@ -4,7 +4,6 @@
   </PropertyGroup>
   <ItemGroup Label="Shared">
     <PackageVersion Include="CSharpFunctionalExtensions" Version="3.6.0" />
-    <!-- AutoMapper <15.1 has known high-severity advisories and 15.x is commercially licensed: Mapster (MIT) instead. -->
     <PackageVersion Include="Mapster" Version="7.4.0" />
     <PackageVersion Include="JWT" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.2" />

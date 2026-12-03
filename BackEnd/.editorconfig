@@ -14,6 +14,5 @@ dotnet_sort_system_directives_first = true
 [*.{json,yml,yaml,csproj,props}]
 indent_size = 2
 
-# EF Core migrations are generated code: no style/quality analyzers.
 [**/Migrations/*.cs]
 generated_code = true

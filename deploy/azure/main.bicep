@@ -1,13 +1,3 @@
-// PdfShare — Azure Container Apps deployment.
-//
-//   az group create -n rg-pdfshare -l westeurope
-//   az deployment group create -g rg-pdfshare -f deploy/azure/main.bicep \
-//     -p jwtSecret=$(openssl rand -base64 48)
-//
-// First run deploys placeholder images; the CI workflow then pushes real images to ACR
-// and calls `az containerapp update`. All app → Azure access uses one user-assigned
-// managed identity (no storage keys, no SQL passwords).
-
 targetScope = 'resourceGroup'
 
 @description('Short prefix for resource names (lowercase letters/digits).')
@@ -35,17 +25,15 @@ var images = {
 }
 var databaseName = 'PdfShare'
 
-// Built-in role definition ids
 var roles = {
   acrPull: '7f951dda-4ed3-4680-a7ca-43fe172d538d'
-  blobDataOwner: 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b' // Functions host (AzureWebJobsStorage) + app blobs
-  blobDelegator: 'db58b8e5-c6ad-4a2a-8342-4190687cbf4a' // User Delegation SAS
+  blobDataOwner: 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
+  blobDelegator: 'db58b8e5-c6ad-4a2a-8342-4190687cbf4a'
   queueDataContributor: '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
-  tableDataContributor: '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3' // Functions host bookkeeping
+  tableDataContributor: '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
   keyVaultSecretsUser: '4633458b-17de-408a-b874-0445c86b69e6'
 }
 
-// ---------------------------------------------------------------- Observability
 resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
   name: '${namePrefix}-logs-${suffix}'
   location: location
@@ -65,13 +53,11 @@ resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
   }
 }
 
-// ---------------------------------------------------------------- Identity
 resource identity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
   name: '${namePrefix}-id-${suffix}'
   location: location
 }
 
-// ---------------------------------------------------------------- Container registry
 resource acr 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
   name: acrName
   location: location
@@ -91,7 +77,6 @@ resource acrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-// ---------------------------------------------------------------- Storage (blobs + queue)
 resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   name: toLower('${namePrefix}st${suffix}')
   location: location
@@ -99,7 +84,7 @@ resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   sku: { name: 'Standard_LRS' }
   properties: {
     allowBlobPublicAccess: false
-    allowSharedKeyAccess: false // identity only; SAS URLs are User Delegation SAS
+    allowSharedKeyAccess: false
     minimumTlsVersion: 'TLS1_2'
     supportsHttpsTrafficOnly: true
   }
@@ -107,7 +92,6 @@ resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   resource blobService 'blobServices' = {
     name: 'default'
     properties: {
-      // Lets the browser download SAS URLs directly (GET only).
       cors: {
         corsRules: [
           {
@@ -151,15 +135,12 @@ resource storageRoles 'Microsoft.Authorization/roleAssignments@2022-04-01' = [fo
   }
 }]
 
-// ---------------------------------------------------------------- Azure SQL (Entra-only auth)
 resource sql 'Microsoft.Sql/servers@2023-08-01-preview' = {
   name: '${namePrefix}-sql-${suffix}'
   location: location
   properties: {
     minimalTlsVersion: '1.2'
     publicNetworkAccess: 'Enabled'
-    // Test-assignment shortcut: the app identity is the Entra admin, so it can run EF migrations
-    // without a manual CREATE USER step. Production: a separate admin group + least-privilege DB user.
     administrators: {
       administratorType: 'ActiveDirectory'
       azureADOnlyAuthentication: true
@@ -193,7 +174,6 @@ resource sql 'Microsoft.Sql/servers@2023-08-01-preview' = {
   }
 }
 
-// ---------------------------------------------------------------- Key Vault
 resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
   name: toLower('${namePrefix}kv${suffix}')
   location: location
@@ -221,7 +201,6 @@ resource keyVaultSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04-01
   }
 }
 
-// ---------------------------------------------------------------- Container Apps
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: '${namePrefix}-env-${suffix}'
   location: location
@@ -263,7 +242,6 @@ resource apiApp 'Microsoft.App/containerApps@2024-10-02-preview' = {
     workloadProfileName: 'Consumption'
     configuration: {
       activeRevisionsMode: 'Single'
-      // Internal only: reachable from the web app's nginx, never directly from the internet.
       ingress: {
         external: false
         targetPort: 8080
@@ -324,7 +302,6 @@ resource webApp 'Microsoft.App/containerApps@2024-10-02-preview' = {
           image: images.web
           resources: { cpu: json('0.25'), memory: '0.5Gi' }
           env: [
-            // Container Apps in one environment reach each other by app name (internal ingress, port 80 → 8080).
             { name: 'API_UPSTREAM', value: 'http://${namePrefix}-api' }
           ]
         }
@@ -361,7 +338,6 @@ resource funcApp 'Microsoft.App/containerApps@2024-10-02-preview' = {
           resources: { cpu: json('0.5'), memory: '1Gi' }
           env: concat(commonEnv, [
             { name: 'FUNCTIONS_WORKER_RUNTIME', value: 'dotnet-isolated' }
-            // Host storage + trigger connection "PdfStorage", both identity-based.
             { name: 'AzureWebJobsStorage__accountName', value: storage.name }
             { name: 'AzureWebJobsStorage__credential', value: 'managedidentity' }
             { name: 'AzureWebJobsStorage__clientId', value: identity.properties.clientId }
@@ -371,7 +347,6 @@ resource funcApp 'Microsoft.App/containerApps@2024-10-02-preview' = {
           ])
         }
       ]
-      // Scale to zero; KEDA adds replicas when "pdf-uploaded" has messages (auth via the managed identity).
       scale: {
         minReplicas: 0
         maxReplicas: 5

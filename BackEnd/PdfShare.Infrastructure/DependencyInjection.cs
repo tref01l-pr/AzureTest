@@ -23,7 +23,6 @@ public static class DependencyInjection
             o.PublicBaseUrl = storage.PublicBaseUrl;
         });
 
-        // The Functions queue trigger decodes base64.
         var queueOptions = new QueueClientOptions { MessageEncoding = QueueMessageEncoding.Base64 };
 
         if (!string.IsNullOrWhiteSpace(storage.ConnectionString))

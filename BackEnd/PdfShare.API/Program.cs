@@ -38,7 +38,6 @@ public class Program
             .AddAuthRateLimiting()
             .AddSwaggerWithJwt();
 
-        // Reads APPLICATIONINSIGHTS_CONNECTION_STRING
         builder.Services.AddApplicationInsightsTelemetry();
         builder.Services.AddSingleton<ITelemetryInitializer>(new CloudRoleNameInitializer("pdfshare-api"));
 
@@ -47,7 +46,6 @@ public class Program
             .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
             .ConfigureValidationProblems();
 
-        // Results.Ok/Created use the HTTP JSON options, not the MVC ones above.
         builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
         builder.Services.AddExceptionHandler<GlobalExceptionHandler>();

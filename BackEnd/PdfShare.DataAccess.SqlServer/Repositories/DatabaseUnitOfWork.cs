@@ -8,7 +8,6 @@ public sealed class DatabaseUnitOfWork(ApplicationDbContext context) : IUnitOfWo
 {
     public Task<Result<T>> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<Result<T>>> action, CancellationToken ct = default)
     {
-        // Required with EnableRetryOnFailure: the whole transaction is retried, not one statement.
         var strategy = context.Database.CreateExecutionStrategy();
         return strategy.ExecuteAsync(async token =>
         {

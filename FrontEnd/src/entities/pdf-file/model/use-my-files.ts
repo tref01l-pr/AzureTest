@@ -23,6 +23,6 @@ export function useFileThumbnail(id: string, enabled: boolean) {
     queryKey: pdfFileKeys.thumbnail(id),
     queryFn: () => pdfFileApi.thumbnailUrl(id),
     enabled,
-    staleTime: 4 * 60_000, // SAS URLs live 5 minutes
+    staleTime: 4 * 60_000,
   })
 }

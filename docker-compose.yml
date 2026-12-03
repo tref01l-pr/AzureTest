@@ -1,11 +1,3 @@
-# Full local stack:   docker compose up --build        → http://localhost:${WEB_PORT}
-# Only dependencies:  docker compose up db azurite     → then dotnet run / func start / npm run dev
-#
-# All settings come from the repo-root .env (compose reads it automatically; copy .env.example).
-# Only the in-network host names (db, azurite, backend) live here: inside Docker the services
-# reach each other by these names instead of localhost.
-# The Azurite key is the well-known public development key, not a secret.
-
 x-azurite-connection: &azurite-connection "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;QueueEndpoint=http://azurite:10001/devstoreaccount1;TableEndpoint=http://azurite:10002/devstoreaccount1;"
 x-database-url: &database-url "Server=db,1433;Database=${DB_NAME:-PdfShare};User Id=sa;Password=${DB_PASSWORD:?set DB_PASSWORD in .env};TrustServerCertificate=True;Encrypt=False;MultipleActiveResultSets=True"
 
@@ -54,7 +46,6 @@ services:
       ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-15}
       REFRESH_TOKEN_DAYS: ${REFRESH_TOKEN_DAYS:-30}
       BLOB_CONNECTION_STRING: *azurite-connection
-      # The browser downloads via SAS URLs: it must reach Azurite on localhost, not "azurite".
       BLOB_PUBLIC_BASE_URL: ${BLOB_PUBLIC_BASE_URL:-http://localhost:10000}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       SEED_DEMO_USERS: ${SEED_DEMO_USERS:-false}
@@ -81,7 +72,7 @@ services:
       DATABASE_URL: *database-url
     depends_on:
       backend:
-        condition: service_started   # the API applies EF migrations on start
+        condition: service_started
     restart: unless-stopped
 
   frontend:
@@ -93,7 +84,6 @@ services:
     image: pdfshare-web:local
     container_name: pdfshare-frontend
     environment:
-      # nginx proxies /api/* here (same origin → no CORS, SameSite=Strict cookie works)
       API_UPSTREAM: http://backend:8080
     ports:
       - "${WEB_PORT:-3000}:80"

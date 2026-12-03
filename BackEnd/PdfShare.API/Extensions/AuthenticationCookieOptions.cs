@@ -8,7 +8,7 @@ public static class AuthenticationCookieOptions
     {
         HttpOnly = true,
         Secure = request.IsHttps || !IsLocalhost(request),
-        SameSite = SameSiteMode.Strict, // works because the SPA reaches the API through the same-origin /api proxy
+        SameSite = SameSiteMode.Strict,
         Path = "/",
         Expires = expires,
         IsEssential = true,

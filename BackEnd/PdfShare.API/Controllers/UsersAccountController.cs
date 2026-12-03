@@ -45,7 +45,6 @@ public sealed class UsersAccountController(IAuthenticationService authentication
     }
 
     /// <summary>Issues a new access token using the refresh-token cookie (and rotates the cookie).</summary>
-    // Not rate-limited: runs on every page load; the 256-bit token can't be brute-forced.
     [AllowAnonymous]
     [HttpPost("refresh-access-token")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(AuthenticationResponse))]

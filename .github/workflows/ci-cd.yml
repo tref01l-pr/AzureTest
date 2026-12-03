@@ -71,7 +71,6 @@ jobs:
   deploy:
     name: Deploy to Azure
     needs: [backend, frontend]
-    # Skipped until the Azure login variables are configured (see README → CI/CD).
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AZURE_CLIENT_ID != ''
     runs-on: ubuntu-latest
     environment: production

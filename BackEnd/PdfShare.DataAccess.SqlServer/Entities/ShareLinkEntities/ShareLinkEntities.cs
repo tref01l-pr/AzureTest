@@ -60,7 +60,6 @@ public class ShareLinkUserEntityConfiguration : IEntityTypeConfiguration<ShareLi
             .HasForeignKey(x => x.ShareLinkId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // NoAction: SQL Server forbids a second cascade path to ShareLinkUsers.
         builder.HasOne(x => x.User)
             .WithMany()
             .HasForeignKey(x => x.UserId)
